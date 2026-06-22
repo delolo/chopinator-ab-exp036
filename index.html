@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>chopinator · exp036 · flat vs delay (blind A/B)</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin:0; background:#0e1014; color:#e6e8eb;
+         font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
+  .wrap { max-width:780px; margin:0 auto; padding:32px 20px 80px; }
+  h1 { font-size:22px; margin:0 0 4px; letter-spacing:-.01em; }
+  .sub { color:#9aa3ad; margin:0 0 24px; font-size:14px; }
+  .note { background:#16191f; border:1px solid #232831; border-radius:10px; padding:14px 16px; font-size:14px; color:#c2c9d1; margin-bottom:28px; }
+  .card { background:#14171d; border:1px solid #232831; border-radius:14px; padding:18px 18px 20px; margin-bottom:18px; }
+  .card h2 { font-size:17px; margin:0 0 14px; }
+  .pair { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  .opt { background:#0e1014; border:1px solid #2a313c; border-radius:10px; padding:12px 12px 14px; transition:border-color .15s,background .15s; }
+  .opt.picked { border-color:#6ea8fe; background:#141b27; }
+  .opt .lbl { font-weight:600; font-size:15px; margin-bottom:8px; display:flex; align-items:center; gap:8px; }
+  .tag { font-size:11px; padding:2px 7px; border-radius:20px; background:#222834; color:#9aa3ad; display:none; }
+  .revealed .tag { display:inline-block; }
+  .tag.delay { background:#1d3a2e; color:#7ee0a8; }
+  .tag.flat  { background:#3a2a1d; color:#e0b67e; }
+  audio { width:100%; margin-top:4px; }
+  .pick { display:flex; gap:8px; margin-top:12px; }
+  .pick button { flex:1; background:#1a1e26; color:#cdd3da; border:1px solid #2a313c; border-radius:8px;
+                 padding:8px; font-size:13px; cursor:pointer; }
+  .pick button.sel { background:#6ea8fe; color:#0b1320; border-color:#6ea8fe; font-weight:600; }
+  .bar { position:fixed; left:0; right:0; bottom:0; background:#0b0d11ee; border-top:1px solid #232831;
+         padding:12px 20px; backdrop-filter:blur(8px); display:flex; gap:12px; align-items:center; justify-content:center; }
+  .bar button { background:#6ea8fe; color:#0b1320; border:none; border-radius:8px; padding:10px 18px; font-size:14px; font-weight:600; cursor:pointer; }
+  .bar button.ghost { background:#1a1e26; color:#cdd3da; border:1px solid #2a313c; }
+  #summary { font-size:13px; color:#9aa3ad; }
+  code { background:#1a1e26; padding:1px 5px; border-radius:4px; font-size:13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>exp036 — flat vs delay, blind A/B</h1>
+  <p class="sub">6-epoch models · top-k 250 sampling · 10s seed + 30s continuation. Same seed & sampler in each pair — only the codebook layout differs (flat 13.6s context vs delay 54.6s).</p>
+  <div class="note">
+    For each piece, listen to <b>A</b> and <b>B</b> and pick the more <b>believable continuation</b> of the seed (or “tie”).
+    Labels are randomized per piece and hidden until you hit <b>Reveal</b> — judge first, then reveal to see which was flat vs delay.
+  </div>
+  <div id="cards"></div>
+</div>
+<div class="bar">
+  <span id="summary">0 / 6 judged</span>
+  <button class="ghost" id="revealBtn">Reveal flat / delay</button>
+</div>
+<script>
+const META = {"key": {"anchor_beethoven": {"A": "delay", "B": "flat"}, "anchor_chopin": {"A": "flat", "B": "delay"}, "anchor_clair_de_lune": {"A": "delay", "B": "flat"}, "heldout_04_prokofiev": {"A": "flat", "B": "delay"}, "heldout_05_grieg": {"A": "flat", "B": "delay"}, "heldout_07_clara_schumann": {"A": "delay", "B": "flat"}}, "cards": [["anchor_beethoven", "Beethoven"], ["anchor_chopin", "Chopin"], ["anchor_clair_de_lune", "Debussy \u2014 Clair de Lune"], ["heldout_04_prokofiev", "Prokofiev"], ["heldout_05_grieg", "Grieg"], ["heldout_07_clara_schumann", "Clara Schumann"]]};
+const picks = {};
+const cardsEl = document.getElementById('cards');
+META.cards.forEach(([sid, name]) => {
+  const k = META.key[sid];
+  const card = document.createElement('div');
+  card.className = 'card'; card.id = 'card-'+sid;
+  card.innerHTML = `
+    <h2>${name}</h2>
+    <div class="pair">
+      <div class="opt" data-side="A">
+        <div class="lbl">A <span class="tag ${k.A}">${k.A}</span></div>
+        <audio controls preload="none" src="audio/${sid}_A.wav"></audio>
+      </div>
+      <div class="opt" data-side="B">
+        <div class="lbl">B <span class="tag ${k.B}">${k.B}</span></div>
+        <audio controls preload="none" src="audio/${sid}_B.wav"></audio>
+      </div>
+    </div>
+    <div class="pick">
+      <button data-v="A">A better</button>
+      <button data-v="tie">tie</button>
+      <button data-v="B">B better</button>
+    </div>`;
+  card.querySelectorAll('.pick button').forEach(b => b.onclick = () => {
+    picks[sid] = b.dataset.v;
+    card.querySelectorAll('.pick button').forEach(x => x.classList.toggle('sel', x === b));
+    card.querySelectorAll('.opt').forEach(o => o.classList.toggle('picked',
+        (b.dataset.v === 'A' && o.dataset.side === 'A') || (b.dataset.v === 'B' && o.dataset.side === 'B')));
+    document.getElementById('summary').textContent = Object.keys(picks).length + ' / 6 judged';
+  });
+  cardsEl.appendChild(card);
+});
+document.getElementById('revealBtn').onclick = () => {
+  document.body.classList.toggle('revealed');
+  // tally
+  let d=0,f=0,t=0;
+  for (const [sid,v] of Object.entries(picks)) {
+    if (v==='tie'){t++;continue;}
+    const winner = META.key[sid][v];
+    if (winner==='delay') d++; else f++;
+  }
+  const judged = Object.keys(picks).length;
+  document.getElementById('summary').textContent =
+    document.body.classList.contains('revealed')
+      ? `revealed · your picks: delay ${d} · flat ${f} · tie ${t} (of ${judged})`
+      : `${judged} / 6 judged`;
+};
+</script>
+</body>
+</html>
